@@ -17,11 +17,18 @@ jobs:
       - name: 下载项目源码
         uses: actions/checkout@v4
 
-      - name: 安装编译依赖
-        run: sudo bash scripts/01-setup-buildhost.sh
-
-      - name: 安装 device-tree-compiler 和 unzip
-        run: sudo apt-get install -y device-tree-compiler unzip
+      # 只装改 DTB 和编 edk2 真正需要的工具。
+      # 原脚本 01-setup-buildhost.sh 是为从源码编整个内核准备的，
+      # 会装 40 多个用不上的包并联网下载 busybox，在 Actions 上容易失败。
+      - name: 安装所需工具
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang lld llvm \
+            device-tree-compiler unzip \
+            gettext brotli libbrotli-dev \
+            python3 python3-setuptools \
+            nasm iasl uuid-runtime libssl-dev
 
       - name: 下载官方 boot.img 和 UEFIExtract
         run: |
