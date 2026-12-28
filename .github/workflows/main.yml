@@ -74,8 +74,10 @@ jobs:
           PY
 
           # 反编译成设备树源码（DTS）
+          # 注意：寄存器节点名字在 DTB 里是 ldo10，vreg_l10a_2p5 只是源码里的标签，
+          # 不会出现在 DTB 中，所以这里按 regulator-min-microvolt 来定位。
           dtc -I dtb -O dts -o dtb-orig.dts dtb-orig.dtb
-          grep -A5 'vreg_l10a_2p5' dtb-orig.dts
+          grep -B2 -A4 'regulator-min-microvolt' dtb-orig.dts
 
           # 改源码里的那一行：2.504V -> 2.95V
           python3 - <<'PY'
@@ -91,7 +93,17 @@ jobs:
           # 把改好的 DTS 编译回 DTB
           dtc -I dts -O dtb -o dtb-2950.dtb dtb-2950.dts
           dtc -I dtb -O dts -o dtb-check.dts dtb-2950.dtb
-          grep -A5 'vreg_l10a_2p5' dtb-check.dts
+          grep -B2 -A4 'regulator-min-microvolt' dtb-check.dts
+
+          # 最后核对二进制：应该没有 0x263540，且有 0x2d0370
+          python3 - <<'PY'
+          d = open('dtb-2950.dtb', 'rb').read()
+          old = bytes.fromhex('00263540')   # 2504000
+          new = bytes.fromhex('002d0370')   # 2950000
+          print('旧值出现次数:', d.count(old), '新值出现次数:', d.count(new))
+          assert d.count(old) == 0, 'DTB 里仍有旧电压值'
+          assert d.count(new) == 1, 'DTB 里没有新电压值'
+          PY
 
       - name: 拉取 edk2-msm 源码
         run: |
