@@ -37,12 +37,13 @@ jobs:
           curl -fL -o uefi-tools.zip \
             https://github.com/LongSoft/UEFITool/releases/download/0.40.0/UEFIExtract_0.40.0_x64_linux.zip
           unzip -o uefi-tools.zip -d uefi-tools
-          chmod +x uefi-tools/*/UEFIExtract || true
-          find uefi-tools -name UEFIExtract -exec chmod +x {} \;
+          # 官方 Linux 包里的可执行文件是小写的 uefiextract
+          chmod +x uefi-tools/uefiextract
+          ./uefi-tools/uefiextract --version
 
       - name: 从 boot.img 里提取 DTB 并改电压
         run: |
-          EXTRACT="$(find uefi-tools -name UEFIExtract -type f | head -1)"
+          EXTRACT="./uefi-tools/uefiextract"
           "$EXTRACT" boot-orig.img boot.dump
 
           # 在解包结果里找 FDT 文件头 d00dfeed 的那个文件
