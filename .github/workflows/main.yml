@@ -25,10 +25,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential clang lld llvm \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             device-tree-compiler unzip \
             gettext brotli libbrotli-dev \
             python3 python3-setuptools \
-            nasm iasl uuid-runtime libssl-dev
+            nasm acpica-tools uuid-runtime uuid-dev libssl-dev cmake
 
       - name: 下载官方 boot.img 和 UEFIExtract
         run: |
