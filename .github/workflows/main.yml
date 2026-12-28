@@ -53,21 +53,25 @@ jobs:
           shutil.copyfile(found[0][1], 'dtb-orig.dtb')
           PY
 
+          # 反编译成设备树源码（DTS）
           dtc -I dtb -O dts -o dtb-orig.dts dtb-orig.dtb
           grep -A5 'vreg_l10a_2p5' dtb-orig.dts
 
-          # 2.504V -> 2.95V，原地替换 4 字节，DTB 长度不变
+          # 改源码里的那一行：2.504V -> 2.95V
           python3 - <<'PY'
-          data = open('dtb-orig.dtb', 'rb').read()
-          old = bytes.fromhex('00263540')
-          new = bytes.fromhex('002d0370')
-          print('匹配次数:', data.count(old))
-          assert data.count(old) == 1, '电压值匹配次数不是 1，停止'
-          open('dtb-2950.dtb', 'wb').write(data.replace(old, new))
+          import re
+          s = open('dtb-orig.dts').read()
+          pat = r'(regulator-min-microvolt\s*=\s*<)(?:0x263540|2504000)(>)'
+          s2, n = re.subn(pat, r'\g<1>0x2d0370\g<2>', s)
+          print('匹配次数:', n)
+          assert n == 1, '电压属性匹配次数不是 1，停止'
+          open('dtb-2950.dts', 'w').write(s2)
           PY
 
-          dtc -I dtb -O dts -o dtb-2950.dts dtb-2950.dtb
-          grep -A5 'vreg_l10a_2p5' dtb-2950.dts
+          # 把改好的 DTS 编译回 DTB
+          dtc -I dts -O dtb -o dtb-2950.dtb dtb-2950.dts
+          dtc -I dtb -O dts -o dtb-check.dts dtb-2950.dtb
+          grep -A5 'vreg_l10a_2p5' dtb-check.dts
 
       - name: 拉取 edk2-msm 源码
         run: |
