@@ -28,8 +28,9 @@ jobs:
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             device-tree-compiler unzip \
             gettext brotli libbrotli-dev \
-            python3 python3-setuptools \
-            nasm acpica-tools uuid-runtime uuid-dev libssl-dev cmake
+            python3 python3-setuptools python3-pip python3-venv \
+            nasm acpica-tools uuid-runtime uuid-dev libssl-dev cmake \
+            pkg-config libelf-dev mtools dosfstools
 
       - name: 下载官方 boot.img 和 UEFIExtract
         run: |
@@ -114,7 +115,26 @@ jobs:
 
       - name: 用项目自带脚本重编 boot
         run: |
+          # 先把关键工具版本打出来，出问题时一眼能看出缺哪个
+          python3 --version
+          clang --version | head -1
+          gcc --version | head -1
+          for t in aarch64-linux-gnu-gcc aarch64-linux-gnu-objcopy ld.lld llvm-ar msgfmt iasl nasm dtc; do
+            printf '%-28s %s\n' "$t" "$(command -v "$t" || echo 缺失)"
+          done
+
+          set +e
           bash scripts/03-build-edk2.sh edk2-msm dtb-2950.dtb
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "========== 脚本失败 rc=$rc，下面是 edk2-build.log 末尾 150 行 =========="
+            if [ -f out/edk2-build.log ]; then
+              tail -n 150 out/edk2-build.log
+            else
+              echo "还没有生成 out/edk2-build.log（失败发生在 edk2 编译之前）"
+            fi
+            exit "$rc"
+          fi
           cp out/boot-cepheus.img boot-ufs2950.img
           ls -l boot-ufs2950.img
 
@@ -123,3 +143,10 @@ jobs:
         with:
           name: boot-ufs2950
           path: boot-ufs2950.img
+
+      - name: 失败时上传编译日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: out/edk2-build.log
