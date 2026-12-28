@@ -1,0 +1,88 @@
+# 放到 fork 后的仓库：.github/workflows/build-boot.yml
+# 作用：从官方 boot.img 取出 DTB，把 UFS 供电电压从 2.504V 改到 2.95V，
+#       再调用项目自带脚本重编 edk2，产出可直接刷入的新 boot 镜像。
+# 电脑上不需要装任何工具。
+
+name: Build boot with UFS 2.95V
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: 下载项目源码
+        uses: actions/checkout@v4
+
+      - name: 安装编译依赖
+        run: bash scripts/01-setup-buildhost.sh
+
+      - name: 安装 device-tree-compiler 和 unzip
+        run: sudo apt-get install -y device-tree-compiler unzip
+
+      - name: 下载官方 boot.img 和 UEFIExtract
+        run: |
+          curl -fL -o boot-orig.img \
+            https://github.com/Bronya-Hacker/xiaomi-cepheus-linux/releases/download/clean-2026-10-19/boot.img
+          curl -fL -o uefi-tools.zip \
+            https://github.com/LongSoft/UEFITool/releases/download/0.40.0/UEFIExtract_0.40.0_x64_linux.zip
+          unzip -o uefi-tools.zip -d uefi-tools
+          chmod +x uefi-tools/*/UEFIExtract || true
+          find uefi-tools -name UEFIExtract -exec chmod +x {} \;
+
+      - name: 从 boot.img 里提取 DTB 并改电压
+        run: |
+          EXTRACT="$(find uefi-tools -name UEFIExtract -type f | head -1)"
+          "$EXTRACT" boot-orig.img boot.dump
+
+          # 在解包结果里找 FDT 文件头 d00dfeed 的那个文件
+          python3 - <<'PY'
+          import glob, os, shutil
+          found = []
+          for p in glob.glob('boot.dump/**/*', recursive=True):
+              if not os.path.isfile(p):
+                  continue
+              with open(p, 'rb') as f:
+                  if f.read(4) == bytes.fromhex('d00dfeed'):
+                      found.append((os.path.getsize(p), p))
+          print('找到的 DTB:', found)
+          assert len(found) == 1, 'DTB 数量不是 1，请检查提取结果'
+          shutil.copyfile(found[0][1], 'dtb-orig.dtb')
+          PY
+
+          dtc -I dtb -O dts -o dtb-orig.dts dtb-orig.dtb
+          grep -A5 'vreg_l10a_2p5' dtb-orig.dts
+
+          # 2.504V -> 2.95V，原地替换 4 字节，DTB 长度不变
+          python3 - <<'PY'
+          data = open('dtb-orig.dtb', 'rb').read()
+          old = bytes.fromhex('00263540')
+          new = bytes.fromhex('002d0370')
+          print('匹配次数:', data.count(old))
+          assert data.count(old) == 1, '电压值匹配次数不是 1，停止'
+          open('dtb-2950.dtb', 'wb').write(data.replace(old, new))
+          PY
+
+          dtc -I dtb -O dts -o dtb-2950.dts dtb-2950.dtb
+          grep -A5 'vreg_l10a_2p5' dtb-2950.dts
+
+      - name: 拉取 edk2-msm 源码
+        run: |
+          git clone --depth 1 https://github.com/edk2-porting/edk2-msm
+          cd edk2-msm
+          git submodule update --init --recursive --depth 1
+
+      - name: 用项目自带脚本重编 boot
+        run: |
+          bash scripts/03-build-edk2.sh edk2-msm dtb-2950.dtb
+          cp out/boot-cepheus.img boot-ufs2950.img
+          ls -l boot-ufs2950.img
+
+      - name: 上传成品
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-ufs2950
+          path: boot-ufs2950.img
