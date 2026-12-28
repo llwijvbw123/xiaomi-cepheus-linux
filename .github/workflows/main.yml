@@ -41,16 +41,28 @@ jobs:
           chmod +x uefi-tools/uefiextract
           ./uefi-tools/uefiextract --version
 
+      # boot.img 是 Android boot image 格式，里面的 kernel 段是一段 gzip 压缩的
+      # UEFI 固件。UEFIExtract 只认裸固件，所以要先把这段解压出来。
       - name: 从 boot.img 里提取 DTB 并改电压
         run: |
-          EXTRACT="./uefi-tools/uefiextract"
-          "$EXTRACT" boot-orig.img boot.dump
+          python3 - <<'PY'
+          import struct, zlib
+          d = open('boot-orig.img', 'rb').read()
+          kernel_size = struct.unpack_from('<I', d, 8)[0]
+          page_size = struct.unpack_from('<I', d, 36)[0]
+          kernel = d[page_size:page_size + kernel_size]
+          uefi = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(kernel)
+          open('uefi.img', 'wb').write(uefi)
+          print('解压得到 UEFI 固件:', len(uefi), '字节')
+          PY
+
+          ./uefi-tools/uefiextract uefi.img
 
           # 在解包结果里找 FDT 文件头 d00dfeed 的那个文件
           python3 - <<'PY'
           import glob, os, shutil
           found = []
-          for p in glob.glob('boot.dump/**/*', recursive=True):
+          for p in glob.glob('uefi.img.dump/**/*', recursive=True):
               if not os.path.isfile(p):
                   continue
               with open(p, 'rb') as f:
