@@ -124,7 +124,11 @@ jobs:
           done
 
           set +e
-          bash scripts/03-build-edk2.sh edk2-msm dtb-2950.dtb
+          # 这里必须传 edk2 目录的绝对路径。原因：03 脚本第 4 步会 cd 进 edk2 目录，
+          # 后面第 5、6 步还在用 "$ED/..." 找文件；如果 ED 是相对路径 "edk2-msm"，
+          # cd 之后 "edk2-msm/..." 就会变成 "edk2-msm/edk2-msm/..." 找不到，
+          # 触发 set -e 直接退出。作者本机用的是绝对路径，所以没暴露这个问题。
+          bash scripts/03-build-edk2.sh "$PWD/edk2-msm" "$PWD/dtb-2950.dtb"
           rc=$?
           if [ "$rc" -ne 0 ]; then
             echo "========== 脚本失败 rc=$rc，下面是 edk2-build.log 末尾 150 行 =========="
@@ -133,6 +137,7 @@ jobs:
             else
               echo "还没有生成 out/edk2-build.log（失败发生在 edk2 编译之前）"
             fi
+            ls -l out/ 2>/dev/null || true
             exit "$rc"
           fi
           cp out/boot-cepheus.img boot-ufs2950.img
